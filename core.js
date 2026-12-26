@@ -41,7 +41,64 @@
   function validateRecord(record) {
     return record && typeof record.key === 'string' && record.key.length < 2000 && typeof record.label === 'string' && record.label.length <= 600 && typeof record.type === 'string' && !blocked(record) && !record.blocked && record.type !== 'file' && !record.ambiguous && JSON.stringify(record.value ?? '').length <= 20000 && (typeof record.value === 'string' || typeof record.value === 'boolean' || (Array.isArray(record.value) && record.value.every(v => typeof v === 'string')));
   }
-  const api = {text, norm, words, empty, placeholder, blocked, scope, key, same, canSave, validateRecord, hint, hints, match};
+  // Shared profile: one answer per meaning, reused across websites.
+  const concepts = [
+    ['first_name', /^(first|given|fore) ?name$/], ['middle_name', /^middle ?name$/], ['last_name', /^(last|family|sur) ?name$/],
+    ['full_name', /^(full ?name|name|candidate name|applicant name)$/], ['email', /^(e ?mail|e ?mail (address|id))$/],
+    ['phone', /^(phone|mobile|telephone|contact|cell)( (number|no\.?))?$/], ['birth_date', /^(date of birth|birth ?date|dob)$/],
+    ['gender', /^(gender|sex)$/], ['nationality', /^nationality$/], ['country', /^(country|country of residence)$/],
+    ['city', /^(city|current city|town)$/], ['address', /^(address|street address|current address)$/],
+    ['postal_code', /^(postal code|post code|postcode|zip|zip code)$/], ['linkedin', /^linked ?in( (url|profile|profile url|link))?$/],
+    ['github', /^git ?hub( (url|profile|profile url|link))?$/], ['portfolio', /^(portfolio|personal website)( (url|link|website))?$/],
+    ['current_company', /^(current|present) (company|employer|organi[sz]ation)( name)?$/],
+    ['current_title', /^(current|present) (job title|designation|position|role)$/],
+    ['notice_period', /^notice period( \(?(in )?days\)?)?$/], ['expected_salary', /^expected (salary|ctc)$/], ['current_salary', /^current (salary|ctc)$/],
+    ['resume', /^(resume|cv|curriculum vitae|resume \/ attachment|(upload )?(your )?(resume|cv))$/], ['photo', /^(profile )?(photo|picture)$/]
+  ];
+  const autocompletes = {'given-name':'first_name','additional-name':'middle_name','family-name':'last_name',name:'full_name',email:'email','tel':'phone',bday:'birth_date','street-address':'address','address-level2':'city','postal-code':'postal_code','country-name':'country',country:'country'};
+  const clean = v => words(v).replace(/^(please )?((enter|select|choose|upload) )?(your )?/, '').replace(/[?.*:]+$/g, '').trim();
+  const textual = ['text','email','tel','url','number','search','textarea','rich-text','date','datepicker','select','custom-select','autocomplete'];
+  const group = type => textual.includes(type) ? 'value' : ['multiselect','custom-multiselect'].includes(type) ? 'multi' : type;
+  function concept(f) {
+    const auto = autocompletes[norm(f.autocomplete).split(' ').pop()];
+    if (auto) return auto;
+    const label = clean(f.label);
+    return concepts.find(([, re]) => re.test(label))?.[0] || '';
+  }
+  function sharedId(f) {
+    if (!f || f.structural) return '';
+    const g = group(f.type), label = clean(f.label), question = clean(f.section);
+    // Choices only mean something together with their question.
+    if (g === 'radio') return question ? `radio|${question}|${label}` : '';
+    if (g === 'checkbox') return label && !/^(yes|no)$/.test(label) || question ? `checkbox|${question}|${label}` : '';
+    const known = concept(f);
+    if (known) return `${g}|${known}`;
+    return useful(f.label) ? `${g}|${question}|${label}` : '';
+  }
+  function profile(records) {
+    const out = {}, chosen = {};
+    for (const r of [...records].sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')))) {
+      const id = sharedId(r);
+      if (!id || blocked(r) || r.ambiguous || empty(r.value)) continue;
+      out[id] = r;
+      if (r.type === 'radio' && r.value === true) chosen[clean(r.section)] = id;
+    }
+    for (const [id, r] of Object.entries(out)) if (r.type === 'radio' && chosen[clean(r.section)] !== id) delete out[id];
+    return out;
+  }
+  function lookup(field, answers, shared, currentFields = [field]) {
+    const local = match(field, answers, currentFields);
+    if (local || field.blocked || field.ambiguous) return local;
+    const id = sharedId(field);
+    if (!id || currentFields.filter(f => sharedId(f) === id).length > 1) return null;
+    return shared[id] || null;
+  }
+  const synonyms = [['uae','united arab emirates'],['usa','us','united states','united states of america'],['uk','united kingdom'],['male','m'],['female','f'],['immediate','immediately','0 days'],['1 month','30 days','one month'],['2 months','60 days','two months'],['3 months','90 days','three months']];
+  function sameOption(a, b) {
+    const x = norm(a).replace(/\./g, ''), y = norm(b).replace(/\./g, '');
+    return x === y || synonyms.some(s => s.includes(x) && s.includes(y));
+  }
+  const api = {concept, sharedId, profile, lookup, sameOption, group, text, norm, words, empty, placeholder, blocked, scope, key, same, canSave, validateRecord, hint, hints, match};
   root.FormMemoryCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

@@ -1,3 +1,14 @@
+# Form Memory 1.3
+
+## New in 1.3
+
+- Answers are reused across websites, matched by meaning (for example Mobile and Phone). This replaces the separate-storage behaviour described below. Forget removes the answer everywhere.
+- Fill rechecks the page up to three times and retries empty fields.
+- Fields with nothing saved get a red outline.
+- "Export / import answers" saves or restores all answers and files. The backup is not encrypted.
+- Other websites still need "Enable on this website" once.
+- Not yet tested in a live browser.
+
 # Form Memory 1.2
 
 Personal Brave/Chrome extension that records answers directly from job application forms and reuses them on request. No AI, server, account or runtime install is needed.
@@ -42,6 +53,8 @@ To update a saved answer, edit it on the website with recording enabled. Forget 
 
 - OTP, passwords, security/payment codes and consent controls remain excluded. The extension never reads your email, solves CAPTCHA, clicks Next, accepts terms or submits an application.
 - Answers and files remain in this browser profile. No analytics, cloud sync or AI API. Clicking Fill puts saved information into the destination website.
+- The Dicetek outer page and embedded TalentRecruit page are both supported. Other sites require explicit enablement and use separate answer storage. Unusual widgets, closed shadow roots and additional cross-origin iframe hosts may need adapters.
+- The old installed extension was inspected on the real questionnaire. The earlier 1.1 adapters were exercised in Brave against local fixtures, including real FileList/DataTransfer and IndexedDB. The 1.2 changes were tested with automated fixtures only. The updated unpacked extension has not yet been run end to end on a live Dicetek application. See VERIFICATION.md for exact scope.
 
 ## Development
 

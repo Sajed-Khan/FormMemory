@@ -20,7 +20,7 @@ async function setup(html) {
   const local={},session={};let workerHandler,contentHandler;
   const fileData=new Map(),FormMemoryFiles={get:async(s,k)=>fileData.get(s+k),put:async(s,k,f)=>fileData.set(s+k,structuredClone(f)),remove:async(s,k)=>fileData.delete(s+k)};
   const sender={tab:{id:1,url:'https://dicetek.talentrecruit.com/career-page/apply/one'},url:'https://appcareer.talentrecruit.com/career-page?sortName=dicetek',frameId:1,documentId:'one'};
-  const area=data=>({get:async key=>({[key]:data[key]}),set:async patch=>Object.assign(data,structuredClone(patch)),remove:async key=>delete data[key],setAccessLevel:async()=>{}});
+  const area=data=>({get:async key=>key===null?structuredClone(data):({[key]:data[key]}),set:async patch=>Object.assign(data,structuredClone(patch)),remove:async key=>delete data[key],setAccessLevel:async()=>{}});
   const contentCall=m=>new Promise(resolve=>contentHandler(m,{},resolve));
   const workerChrome={storage:{local:area(local),session:area(session)},runtime:{getURL:()=> 'chrome-extension://test/',onMessage:{addListener:fn=>workerHandler=fn}},tabs:{onRemoved:{addListener(){}},sendMessage:async(id,m)=>contentCall(m)}};
   vm.runInNewContext(read('background.js'),{chrome:workerChrome,FormMemoryCore:C,FormMemoryFiles,importScripts(){},URL,console});
@@ -90,4 +90,16 @@ test('progress counts every processed field including missing answers',async()=>
   h.doc.body.innerHTML='<label>Name<input></label><label>New question<textarea></textarea></label>';
   await h.popup({type:'FILL'});const p=(await h.popup({type:'PROGRESS_STATUS'})).progress[1];
   assert.equal(p.running,false);assert.equal(p.completed,2);assert.equal(p.total,2);assert.equal(p.filled,1);assert.equal(p.manual,1);h.w.close();
+});
+test('answers reach another website, and fields with nothing saved get a red outline',async()=>{
+ const h=await setup('<label>Country</label><select><option value="">Select</option><option value="1">United Arab Emirates</option></select><label>Favourite colour<input name="colour"></label>');
+ h.local['answers:https://other.example']={k:{key:'k',label:'Country of residence',type:'text',section:'',name:'c',value:'UAE'}};
+ await h.popup({type:'FILL'});
+ assert.equal(h.doc.querySelector('select').value,'1');assert.match(h.doc.querySelector('[name=colour]').style.outline,/4px/);assert.equal(h.doc.querySelector('select').style.outline,'');h.w.close();
+});
+test('recheck refills a dropdown the website reset',async()=>{
+ const h=await setup('<label>Country</label><select><option value="">Select</option><option value="1">India</option></select><label>City<input name="city"></label>');
+ h.local['answers:https://other.example']={a:{key:'a',label:'Country',type:'select',value:'India'},b:{key:'b',label:'City',type:'text',value:'Pune'}};
+ const s=h.doc.querySelector('select');h.doc.querySelector('input').addEventListener('input',()=>{s.value='';},{once:true});
+ await h.popup({type:'FILL'});assert.equal(s.value,'1');h.w.close();
 });

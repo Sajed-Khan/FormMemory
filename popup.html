@@ -2,7 +2,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Form Memory</title><link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="popup-v11.css"></head>
 <body>
-<header><div class="brand">FM</div><div><h1>Form Memory <small>1.2</small></h1><p>Your answers, remembered locally.</p></div><span id="mode">Paused</span></header>
+<header><div class="brand">FM</div><div><h1>Form Memory <small>1.3</small></h1><p>Your answers, remembered locally.</p></div><span id="mode">Paused</span></header>
 <main>
   <section class="intro"><strong>Fill it once. Reuse it later.</strong><p>Start recording, then complete the website normally. Recording continues through Next and Back in this tab, even when this popup closes.</p></section>
   <div class="actions"><button id="record" class="primary">Start recording</button><button id="fill">Fill this page</button></div>
@@ -10,6 +10,7 @@
   <p id="notice" role="status" aria-live="polite">Reading fields…</p>
   <section id="progressArea"><div class="progress-label"><strong id="progressTitle">Saved coverage</strong><span id="progressCount">0 / 0</span></div><progress id="progress" max="100" value="0" aria-label="Saved field coverage"></progress><p id="progressDetail">Checking saved fields…</p></section>
   <div id="enableArea" hidden><p>No connected fields. Refresh the application after installing. For another website, enable access below.</p><button id="enable">Enable on this website</button></div>
+  <button id="backup">Export / import answers</button>
   <nav aria-label="Field views"><button id="liveTab" class="selected">This page <span id="liveCount">0</span></button><button id="savedTab">Saved <span id="savedCount">0</span></button><button id="jsonTab">JSON</button><button id="refresh" title="Refresh fields" aria-label="Refresh fields">↻</button></nav>
   <label class="search"><span class="sr-only">Filter fields</span><input id="search" type="search" placeholder="Find a field or answer…"></label>
   <div id="fields"></div>

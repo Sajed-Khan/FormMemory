@@ -2,7 +2,7 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const C=require('../core.js');
 function worker(local={},session={}) {
   const fileData=new Map();const FormMemoryFiles={get:async(s,k)=>fileData.get(s+k),put:async(s,k,f)=>fileData.set(s+k,structuredClone(f)),remove:async(s,k)=>fileData.delete(s+k)};
-  let handler;const area=data=>({get:async key=>({[key]:data[key]}),set:async patch=>Object.assign(data,JSON.parse(JSON.stringify(patch))),remove:async key=>{delete data[key]},setAccessLevel:async()=>{}});
+  let handler;const area=data=>({get:async key=>key===null?structuredClone(data):({[key]:data[key]}),set:async patch=>Object.assign(data,JSON.parse(JSON.stringify(patch))),remove:async key=>{delete data[key]},setAccessLevel:async()=>{}});
   const chrome={storage:{local:area(local),session:area(session)},runtime:{getURL:()=> 'chrome-extension://test/',onMessage:{addListener:fn=>handler=fn}},tabs:{onRemoved:{addListener(){}},sendMessage:async()=>({scope:'dicetek.talentrecruit.com',fields:[]})}};
   const context=vm.createContext({chrome,FormMemoryCore:C,FormMemoryFiles,importScripts(){},URL,console});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../background.js'),'utf8'),context);

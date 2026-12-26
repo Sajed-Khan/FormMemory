@@ -7,6 +7,11 @@ const tabKey = id => `tab:${id}`;
 async function tabState(id) { return (await chrome.storage.session.get(tabKey(id)))[tabKey(id)] || {recording: false, frames: {}}; }
 async function setTab(id, state) { await chrome.storage.session.set({[tabKey(id)]: state}); }
 async function records(scope) { return (await chrome.storage.local.get(`answers:${scope}`))[`answers:${scope}`] || {}; }
+async function allRecords() {
+  const all = await chrome.storage.local.get(null), out = [];
+  for (const [name, set] of Object.entries(all)) if (name.startsWith('answers:')) for (const record of Object.values(set)) out.push({...record, scope: name.slice(8)});
+  return out;
+}
 async function broadcast(tabId, command) {
   const state = await tabState(tabId);
   const replies = await Promise.all(Object.entries(state.frames).map(async ([frameId, frame]) => {
@@ -39,14 +44,14 @@ async function fromContent(message, sender) {
     answers[field.key]={...field,value:files.map(f=>f.name).join(', '),files:files.map(({data,...metadata})=>metadata),updatedAt:new Date().toISOString()};
     await chrome.storage.local.set({[`answers:${scope}`]:answers});return {saved:files.length,record:answers[field.key]};
   });
-  if(message.type==='GET_FILES') return {files:await FormMemoryFiles.get(scope,message.key)||[]};
+  if(message.type==='GET_FILES') return {files:await FormMemoryFiles.get(message.from||scope,message.key)||[]};
   if (message.type === 'HELLO') {
     return serial(async () => {
       const state = await tabState(tabId);
       if(sender.frameId===0 && state.frames[0] && state.frames[0].documentId!==sender.documentId){state.frames={};state.progress={};}
       state.frames[sender.frameId] = {documentId: sender.documentId, scope};
       await setTab(tabId, state);
-      return {recording: state.recording, scope, answers: await records(scope)};
+      return {recording: state.recording, scope, answers: await records(scope), shared: C.profile(await allRecords())};
     });
   }
   if (message.type === 'SAVE') {
@@ -70,9 +75,7 @@ async function fromPopup(message) {
   if (message.type === 'STATUS') {
     const state = await tabState(tabId);
     const live = (await broadcast(tabId, {type: 'SCAN'})).filter(v => v && Array.isArray(v.fields));
-    const scopes = [...new Set(live.map(x => x.scope))];
-    const saved = [];
-    for (const scope of scopes) for (const record of Object.values(await records(scope))) saved.push({...record, scope});
+    const saved = await allRecords();
     return {recording: state.recording, frames: live, saved, progress:state.progress||{}};
   }
   if (message.type === 'PROGRESS_STATUS') return {progress:(await tabState(tabId)).progress||{}};
@@ -88,10 +91,16 @@ async function fromPopup(message) {
   }
   if (message.type === 'FORGET') {
     await serial(async () => {
-      const answers = await records(message.scope);
-      if(answers[message.key]?.type==='file') await FormMemoryFiles.remove(message.scope,message.key);
-      delete answers[message.key];
-      await chrome.storage.local.set({[`answers:${message.scope}`]: answers});
+      // Forget every copy of this answer, so another website's copy cannot bring it back.
+      const all = await allRecords();
+      const target = all.find(r => r.scope === message.scope && r.key === message.key);
+      const id = target && C.sharedId(target);
+      for (const r of all.filter(r => r === target || (id && C.sharedId(r) === id))) {
+        const answers = await records(r.scope);
+        if (r.type === 'file') await FormMemoryFiles.remove(r.scope, r.key);
+        delete answers[r.key];
+        await chrome.storage.local.set({[`answers:${r.scope}`]: answers});
+      }
     });
     return broadcast(tabId, {type: 'RELOAD',forgottenKey:message.key,scope:message.scope});
   }

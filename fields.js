@@ -160,7 +160,7 @@
     return panel;
   }
   async function findOption(el,target) {
-    const exact=()=>{const matches=optionsFor(el).filter(o=>C.norm(optionText(o))===C.norm(target));return matches.length===1?matches[0]:null;};
+    const exact=()=>{const matches=optionsFor(el).filter(o=>C.sameOption(optionText(o),target));return matches.length===1?matches[0]:null;};
     let option=await until(exact,600);if(option)return option;
     const panel=panelFor(el),search=panel?.querySelector('input:not([type="hidden"])');
     if(search){search.focus();nativeSet(search,String(target),false);option=await until(exact,2000);if(option)return option;}
@@ -247,7 +247,7 @@
       if (current !== wanted) el.click();
     } else if (f.type === 'select' || f.type === 'multiselect') {
       const targets = Array.isArray(wanted) ? wanted : [wanted];
-      const found = targets.map(t => [...el.options].filter(o => !o.disabled && C.norm(o.textContent) === C.norm(t)));
+      const found = targets.map(t => [...el.options].filter(o => !o.disabled && C.sameOption(o.textContent, t)));
       if (found.some(list => list.length !== 1)) return {status: 'manual', detail: 'Saved option missing or ambiguous'};
       [...el.options].forEach(o => { o.selected = found.some(list => list[0] === o); });
       el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true}));
@@ -277,12 +277,17 @@
       option.click();
     } else if (f.type === 'rich-text') {
       el.textContent = String(wanted); el.dispatchEvent(new Event('input', {bubbles: true}));
-    } else nativeSet(el, String(wanted));
+    } else {
+      let text = String(wanted);
+      if (f.type === 'date') text = parseDate(text) || text;
+      if (f.type === 'number') text = text.replace(/,/g, '');
+      nativeSet(el, text);
+    }
     const accepted=()=>{
       const live=el.isConnected?el:scan().find(x=>x.data.key===f.key)?.el;
       if(!live)return false;
       const actual=value(live,f.type);
-      return C.same(actual,wanted) || ((f.type.startsWith('custom-')||f.type==='autocomplete') && typeof actual==='string' && C.norm(actual)===C.norm(saved.optionLabel||wanted));
+      return C.same(actual,wanted) || (f.type==='select' && C.sameOption(actual,wanted)) || (f.type==='date' && actual===parseDate(wanted)) || (f.type==='number' && actual===String(wanted).replace(/,/g,'')) || ((f.type.startsWith('custom-')||f.type==='autocomplete') && typeof actual==='string' && C.norm(actual)===C.norm(saved.optionLabel||wanted));
     };
     if(!await until(accepted,2000)) return {status: 'manual', detail: 'Website changed/rejected the value; review this field'};
     return {status: 'filled', detail: 'Filled'};

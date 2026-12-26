@@ -3,12 +3,31 @@
   if (globalThis.__formMemoryLoaded) return;
   globalThis.__formMemoryLoaded = true;
   const C = FormMemoryCore, F = FormMemoryFields;
-  let recording = false, answers = {}, scope = '', filling = false, lastError = '', fileError = '', timer, lastSaved = '';
+  let recording = false, answers = {}, shared = {}, scope = '', filling = false, lastError = '', fileError = '', timer, lastSaved = '';
   let saveWork = Promise.resolve(), fileWork = Promise.resolve();
   const pending = new Map(), results = new Map(), optionLabels = new WeakMap(), customSelections = new WeakMap(), knownOptions = new WeakMap(), fileSignatures = new WeakMap();
   const forgotten = new Set();
   async function send(message) { try { const r = await chrome.runtime.sendMessage(message); if (r?.error) throw new Error(r.error); return r; } catch (e) { lastError = e.message; throw e; } }
-  async function init() { const s = await send({ type: 'HELLO' }); recording = s.recording; answers = s.answers; scope = s.scope; }
+  async function init() { const s = await send({ type: 'HELLO' }); recording = s.recording; answers = s.answers; shared = s.shared || {}; scope = s.scope; }
+  const find = (data, all) => C.lookup(data, answers, shared, all);
+  // Thick red outline on fields left empty because nothing is saved for them.
+  const marked = new Map();
+  function mark(item) {
+    let target = item.el;
+    if (['file', 'radio', 'checkbox'].includes(item.data.type)) target = item.el.closest('label,mat-radio-button,mat-checkbox,ngx-file-drop') || item.el.parentElement || item.el;
+    if (marked.has(target)) return;
+    marked.set(target, { el: item.el, outline: target.style.getPropertyValue('outline'), priority: target.style.getPropertyPriority('outline') });
+    target.style.setProperty('outline', '4px solid #d60000', 'important');
+  }
+  function unmark(target) { const old = marked.get(target); target.style.setProperty('outline', old.outline, old.priority); marked.delete(target); }
+  const isBlank = data => C.empty(data.value) || data.value === false;
+  function sweepMarks(all = fields()) {
+    for (const [target, m] of marked) {
+      const item = all.find(f => f.el === m.el);
+      const answered = item && (!isBlank(item.data) || (item.data.type === 'radio' && all.some(o => o.data.type === 'radio' && o.data.section === item.data.section && o.data.value)));
+      if (!item || answered) unmark(target);
+    }
+  }
   function fields() {
     return F.scan().map(f => {
       if (f.data.type.startsWith('custom-')) {
@@ -61,6 +80,7 @@
     if (item.data.type === 'file') queueFile(item); else queue(item.data);
     if (item.data.type === 'radio') captureAll();
   }
+  for (const name of ['input', 'change', 'click']) document.addEventListener(name, () => { if (marked.size) setTimeout(() => sweepMarks(), 100); }, true);
   for (const name of ['input', 'change', 'focusout']) document.addEventListener(name, changed, true);
   document.addEventListener('drop', event => {
     if (!event.isTrusted || !recording || filling || !event.dataTransfer?.files?.length) return;
@@ -88,15 +108,16 @@
     if (['Enter', ' ', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown'].includes(event.key)) setTimeout(captureAll, 150);
   }, true);
   // Calendar and parser updates do not always emit native input events.
-  setInterval(() => { if (document.visibilityState !== 'hidden') captureAll(); }, 1000);
+  setInterval(() => { if (document.visibilityState !== 'hidden') captureAll(); if (marked.size && !filling) sweepMarks(); }, 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   window.addEventListener('pagehide', () => flush());
   async function scanReply() {
     if (recording && !filling) { captureAll(); await flush(); await fileWork; }
+    if (!filling) await init();
     const all = fields(), data = all.map(f => f.data);
     return {
       scope, recording, error: [lastError, fileError].filter(Boolean).join(' · '), lastSaved, pending: pending.size, fields: all.map(f => {
-        const saved = C.match(f.data, answers, data);
+        const saved = find(f.data, data);
         return { ...f.data, saved: saved?.value, savedKey: saved?.key, files: saved?.files, result: results.get(f.data.key) };
       })
     };
@@ -107,7 +128,7 @@
     const plan = fields().filter(f => !message.key || f.data.key === message.key);
     plan.sort((a, b) => Number(b.data.type === 'file') - Number(a.data.type === 'file') || Number(b.data.type === 'phone-country') - Number(a.data.type === 'phone-country'));
     let completed = 0, filled = 0, manual = 0, skipped = 0;
-    const progress = (running, label = '') => send({ type: 'PROGRESS', progress: { running, total: plan.length, completed, filled, manual, skipped, label } }).catch(() => { });
+    const progress = (running, label = '') => send({ type: 'PROGRESS', progress: { running, total: Math.max(plan.length, completed), completed, filled, manual, skipped, label } }).catch(() => { });
     await progress(true);
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     async function settleUpload() {
@@ -132,17 +153,15 @@
       } while (Date.now() - start < 6000);
       return null;
     }
-    try {
-      for (const item of plan) {
-        const key = item.data.key; await progress(true, item.data.label);
-        const saved = C.match(item.data, answers, plan.map(f => f.data));
+    async function fillOne(item, plan) {
+        const saved = find(item.data, plan.map(f => f.data));
         let result;
         if (item.data.blocked) result = { status: 'skipped', detail: item.data.blocked };
         else if (item.data.ambiguous) result = { status: 'manual', detail: 'Repeated field identity; record with a distinct label or section' };
         else if (!saved) result = { status: 'unsaved', detail: 'Not recorded yet — enter an answer with recording on' };
         else try {
           const record = { ...saved };
-          if (item.data.type === 'file') record.fileData = (await send({ type: 'GET_FILES', key: saved.key })).files;
+          if (item.data.type === 'file') record.fileData = (await send({ type: 'GET_FILES', key: saved.key, from: saved.scope })).files;
           for (let attempt = 0; attempt < 2; attempt++) {
             const live = await resolveReady(item.data);
             if (!live) { result = { status: 'manual', detail: 'Control stayed unavailable after waiting for the page' }; break; }
@@ -152,13 +171,48 @@
           }
           if (item.data.type === 'file' && result.status === 'filled') await settleUpload();
         } catch (e) { result = { status: 'manual', detail: e.message }; }
+        return result;
+    }
+    try {
+      for (const item of plan) {
+        const key = item.data.key; await progress(true, item.data.label);
+        const result = await fillOne(item, plan);
         results.set(key, result); completed++;
         if (result.status === 'filled') filled++; else if (result.status === 'manual' || result.status === 'unsaved') manual++; else skipped++;
         await progress(true, item.data.label);
         // Country/radio selections can reveal dependent controls on this same step.
         if (!message.key && plan.length < 150) { for (const next of fields()) if (!plan.some(p => p.data.key === next.data.key)) { plan.push(next); if (plan.length >= 150) break; } }
       }
-      return { ok: true, results: [...results.values()] };
+      // Recheck everything: dropdowns often load late or get reset by a later choice.
+      const matches = (data, saved) => C.same(data.value, saved.value) || (typeof data.value === 'string' && C.sameOption(data.value, saved.optionLabel || saved.value));
+      for (let pass = 0; pass < 3 && !message.key; pass++) {
+        await wait(600);
+        let retried = 0;
+        const all = fields(), data = all.map(f => f.data);
+        for (const item of all) {
+          const saved = find(item.data, data), before = results.get(item.data.key);
+          if (!saved || item.data.blocked || item.data.ambiguous || item.data.type === 'file') continue;
+          if (before?.status === 'skipped' || before?.status === 'unchanged' && !isBlank(item.data)) continue;
+          if (matches(item.data, saved) || !(isBlank(item.data) || message.overwrite)) continue;
+          await progress(true, 'Rechecking: ' + item.data.label);
+          results.set(item.data.key, await fillOne(item, all)); retried++;
+        }
+        if (!retried) break;
+      }
+      sweepMarks();
+      const all = fields(), data = all.map(f => f.data);
+      for (const item of all) {
+        if (message.key && item.data.key !== message.key) continue;
+        if (item.data.blocked || item.data.type === 'phone-country') continue;
+        const saved = find(item.data, data), before = results.get(item.data.key);
+        const attached = item.data.type === 'file' && before?.status === 'filled';
+        if (!saved && isBlank(item.data)) {
+          if (!(item.data.type === 'radio' && all.some(o => o.data.type === 'radio' && o.data.section === item.data.section && (o.data.value || find(o.data, data)?.value)))) mark(item);
+        } else if (saved && before?.status === 'filled' && !attached && isBlank(item.data) && saved.value !== false) results.set(item.data.key, { status: 'manual', detail: 'The website cleared this value; choose it manually' });
+      }
+      const list = [...results.values()], count = (...k) => list.filter(r => k.includes(r.status)).length;
+      completed = list.length; filled = count('filled'); manual = count('manual', 'unsaved'); skipped = count('skipped', 'unchanged');
+      return { ok: true, results: list };
     } finally { filling = false; await progress(false); }
   }
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -167,7 +221,7 @@
       if (message.type === 'RELOAD') {
         if (message.forgottenKey && message.scope === scope) {
           const all = fields();
-          for (const item of all) if (item.data.key === message.forgottenKey || C.match(item.data, answers, all.map(f => f.data))?.key === message.forgottenKey) { forgotten.add(item.data.key); pending.delete(item.data.key); }
+          for (const item of all) if (item.data.key === message.forgottenKey || find(item.data, all.map(f => f.data))?.key === message.forgottenKey) { forgotten.add(item.data.key); pending.delete(item.data.key); }
           pending.delete(message.forgottenKey);
         }
         await init(); return { ok: true };
