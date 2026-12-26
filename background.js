@@ -1,0 +1,118 @@
+importScripts('core.js','assets.js');
+const C = FormMemoryCore;
+const ready = chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'});
+let writes = Promise.resolve();
+function serial(fn) { const task = writes.then(fn); writes = task.catch(() => {}); return task; }
+const tabKey = id => `tab:${id}`;
+async function tabState(id) { return (await chrome.storage.session.get(tabKey(id)))[tabKey(id)] || {recording: false, frames: {}}; }
+async function setTab(id, state) { await chrome.storage.session.set({[tabKey(id)]: state}); }
+async function records(scope) { return (await chrome.storage.local.get(`answers:${scope}`))[`answers:${scope}`] || {}; }
+async function broadcast(tabId, command) {
+  const state = await tabState(tabId);
+  const replies = await Promise.all(Object.entries(state.frames).map(async ([frameId, frame]) => {
+    try { return await chrome.tabs.sendMessage(tabId, command, {documentId: frame.documentId}); }
+    catch {
+      await serial(async()=>{const latest=await tabState(tabId);if(latest.frames[frameId]?.documentId===frame.documentId){delete latest.frames[frameId];if(latest.progress)delete latest.progress[frameId];await setTab(tabId,latest);}});
+      return null;
+    }
+  }));
+  const live=replies.filter(Boolean);
+  return live.length ? live : [{error:'No active form connection. Refresh the application tab, then try again.'}];
+}
+async function fromContent(message, sender) {
+  const tabId = sender.tab.id;
+  const scope = C.scope(sender.url, sender.tab.url);
+  if (!scope) throw new Error('Unsupported page');
+  if (message.type === 'PROGRESS') return serial(async()=>{
+    const state=await tabState(tabId);
+    state.progress ||= {};
+    state.progress[sender.frameId]={...message.progress,documentId:sender.documentId,at:Date.now()};
+    await setTab(tabId,state); return {ok:true};
+  });
+  if (message.type === 'SAVE_FILES') return serial(async()=>{
+    if(!(await tabState(tabId)).recording) return {saved:0};
+    const field=message.field, files=message.files;
+    if(!field || field.type!=='file' || field.blocked || field.ambiguous || C.blocked(field) || field.key!==C.key(field)) throw new Error('File field could not be identified');
+    if(!Array.isArray(files)||!files.length||files.length>3||files.some(f=>typeof f.name!=='string'||f.name.length>250||!Number.isInteger(f.size)||f.size<0||f.size>10*1024*1024||typeof f.data!=='string'||!/^data:[^,]*;base64,[A-Za-z0-9+/=]*$/.test(f.data)||f.data.length>14*1024*1024)) throw new Error('Choose up to 3 files, at most 10 MB each');
+    await FormMemoryFiles.put(scope,field.key,files);
+    const answers=await records(scope);
+    answers[field.key]={...field,value:files.map(f=>f.name).join(', '),files:files.map(({data,...metadata})=>metadata),updatedAt:new Date().toISOString()};
+    await chrome.storage.local.set({[`answers:${scope}`]:answers});return {saved:files.length,record:answers[field.key]};
+  });
+  if(message.type==='GET_FILES') return {files:await FormMemoryFiles.get(scope,message.key)||[]};
+  if (message.type === 'HELLO') {
+    return serial(async () => {
+      const state = await tabState(tabId);
+      if(sender.frameId===0 && state.frames[0] && state.frames[0].documentId!==sender.documentId){state.frames={};state.progress={};}
+      state.frames[sender.frameId] = {documentId: sender.documentId, scope};
+      await setTab(tabId, state);
+      return {recording: state.recording, scope, answers: await records(scope)};
+    });
+  }
+  if (message.type === 'SAVE') {
+    return serial(async () => {
+      if (!(await tabState(tabId)).recording) return {saved: 0};
+      const answers = await records(scope);
+      let saved = 0;
+      for (const field of (message.fields || []).slice(0, 400)) {
+        if (!C.validateRecord(field) || !C.canSave(field) || field.key !== C.key(field)) continue;
+        answers[field.key] = {...field, updatedAt: new Date().toISOString()};
+        saved++;
+      }
+      await chrome.storage.local.set({[`answers:${scope}`]: answers});
+      return {saved};
+    });
+  }
+  throw new Error('Unknown content request');
+}
+async function fromPopup(message) {
+  const tabId = message.tabId;
+  if (message.type === 'STATUS') {
+    const state = await tabState(tabId);
+    const live = (await broadcast(tabId, {type: 'SCAN'})).filter(v => v && Array.isArray(v.fields));
+    const scopes = [...new Set(live.map(x => x.scope))];
+    const saved = [];
+    for (const scope of scopes) for (const record of Object.values(await records(scope))) saved.push({...record, scope});
+    return {recording: state.recording, frames: live, saved, progress:state.progress||{}};
+  }
+  if (message.type === 'PROGRESS_STATUS') return {progress:(await tabState(tabId)).progress||{}};
+  if (message.type === 'RECORD') {
+    // Flush pending keystrokes while the worker still accepts recording writes.
+    if (!message.enabled) await broadcast(tabId, {type: 'MODE', recording: false});
+    await serial(async () => { const state = await tabState(tabId); state.recording = !!message.enabled; await setTab(tabId, state); });
+    return broadcast(tabId, {type: 'MODE', recording: !!message.enabled});
+  }
+  if (message.type === 'FILL') {
+    await serial(async()=>{const state=await tabState(tabId);state.progress={};await setTab(tabId,state);});
+    return broadcast(tabId, {type: 'FILL', overwrite: !!message.overwrite, key: message.key});
+  }
+  if (message.type === 'FORGET') {
+    await serial(async () => {
+      const answers = await records(message.scope);
+      if(answers[message.key]?.type==='file') await FormMemoryFiles.remove(message.scope,message.key);
+      delete answers[message.key];
+      await chrome.storage.local.set({[`answers:${message.scope}`]: answers});
+    });
+    return broadcast(tabId, {type: 'RELOAD',forgottenKey:message.key,scope:message.scope});
+  }
+  if (message.type === 'ENABLE') {
+    const tab = await chrome.tabs.get(tabId), u = new URL(tab.url);
+    if (!['https:', 'http:'].includes(u.protocol)) throw new Error('Open a normal website first.');
+    const origin = `${u.protocol}//${u.hostname}/*`;
+    if (!(await chrome.permissions.contains({origins: [origin]}))) throw new Error('Website permission was not granted.');
+    const id = 'site-' + Array.from(u.hostname).map(c => c.charCodeAt(0).toString(16)).join('');
+    if (!(await chrome.scripting.getRegisteredContentScripts({ids: [id]})).length) {
+      await chrome.scripting.registerContentScripts([{id, matches: [origin], js: ['core.js','fields.js','content.js'], allFrames: true, runAt: 'document_idle'}]);
+    }
+    await chrome.scripting.executeScript({target: {tabId, allFrames: true}, files: ['core.js','fields.js','content.js']});
+    return {ok: true};
+  }
+  throw new Error('Unknown extension request');
+}
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const trusted = !sender.tab && sender.url?.startsWith(chrome.runtime.getURL(''));
+  if (!sender.tab && !trusted) return;
+  ready.then(() => sender.tab ? fromContent(message, sender) : fromPopup(message)).then(respond, error => respond({error: error.message}));
+  return true;
+});
+chrome.tabs.onRemoved.addListener(tabId => { chrome.storage.session.remove(tabKey(tabId)); });
