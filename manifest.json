@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Form Memory — Personal Autofill",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Learn answers as you complete forms, then refill them on request. Local storage, no AI or account required.",
   "minimum_chrome_version": "114",
   "permissions": ["storage", "activeTab", "scripting"],

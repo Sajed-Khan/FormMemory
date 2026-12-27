@@ -173,10 +173,11 @@
   // Libraries open on different events, so try each in turn and stop at the first that works.
   async function openSelect(el) {
     if (panelFor(el) && el.getAttribute('aria-expanded') === 'true') return panelFor(el);
+    await until(() => !visiblePanels().length, 800);
     const before = new Set(visiblePanels());
     const trigger = el.querySelector('.mat-select-trigger,.mat-mdc-select-trigger,[data-slot="select-trigger"],.ng-select-container,.ant-select-selector') || el.closest('.ng-select-container,.ant-select-selector,[class*="select__control"]') || el;
     const arrow = el.closest('mat-form-field,ng-select,.ant-select,[class*="select"]')?.querySelector('.mat-select-arrow-wrapper,.mat-mdc-select-arrow-wrapper,.ng-arrow-wrapper,[class*="indicator"],[class*="arrow"]');
-    const found = () => { const fresh = visiblePanels().filter(p => !before.has(p)); if (fresh.length) opened.set(el, fresh[fresh.length - 1]); return panelFor(el); };
+    const found = () => { const fresh = visiblePanels().filter(p => !before.has(p)); if (fresh.length) opened.set(el, fresh[fresh.length - 1]); const linked = el.getAttribute('aria-controls') || el.getAttribute('aria-owns'); const panel = panelFor(el); return panel && (fresh.length || linked || !before.has(panel)) ? panel : null; };
     const attempts = [['mouse press', () => { el.focus(); press(trigger); }], ['click', () => trigger.click()], ['ArrowDown', () => key(el, 'ArrowDown', 40)],
       ['Enter', () => key(el, 'Enter', 13)], ['Space', () => key(el, ' ', 32)], ['arrow icon', () => { if (arrow) { press(arrow); arrow.click(); } }], ['host click', () => el.click()]];
     for (const [name, act] of attempts) {
@@ -204,6 +205,37 @@
     el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true}));
     const backdrop = document.querySelector('.cdk-overlay-backdrop');
     if (visible(backdrop)) backdrop.click();
+  }
+  const loose = v => C.norm(v).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  async function autocompleteFill(el, label, current) {
+    const first = label.split(',')[0].trim();
+    // Location boxes often return nothing for "City, State, Country", so search by the first part.
+    const queries = [...new Set([first, label, first.split(' ')[0]])].filter(Boolean);
+    let seen = 0;
+    for (const [n, query] of queries.entries()) {
+      el.blur(); await until(() => !visiblePanels().length, 500);
+      el.focus(); el.click(); nativeSet(el, '', false);
+      for (let i = 1; i <= query.length; i++) {
+        const char = query[i - 1];
+        el.dispatchEvent(new KeyboardEvent('keydown', {key: char, bubbles: true}));
+        nativeSet(el, query.slice(0, i), false);
+        el.dispatchEvent(new KeyboardEvent('keyup', {key: char, bubbles: true}));
+      }
+      const option = await until(() => {
+        const matches = optionsFor(el).filter(o => loose(optionText(o)) === loose(label) || C.sameOption(optionText(o), label));
+        return matches.length === 1 ? matches[0] : null;
+      }, 4000);
+      seen = optionsFor(el).length;
+      C.log('Info', `Suggestion search ${n + 1} of ${queries.length}`, {typedCharacters: query.length, suggestions: seen, matched: !!option});
+      if (!option) continue;
+      const picked = loose(optionText(option));
+      option.click();
+      const accepted = () => [picked, loose(label), loose(first)].includes(loose(el.value));
+      return await until(accepted, 2000) ? {status: 'filled', detail: 'Picked the matching suggestion'} : {status: 'manual', detail: 'Website changed/rejected the value; review this field'};
+    }
+    C.log('Error', 'No suggestion matched', {lastSuggestionCount: seen, ...shape(el)});
+    closePanel(el); nativeSet(el, current);
+    return {status: 'manual', detail: 'No matching suggestion; choose it manually'};
   }
   function parseDate(value) {
     const s=C.text(value);if(!s) return '';
@@ -286,11 +318,10 @@
       const option = await until(() => [...(el.closest('.iti')?.querySelectorAll('.iti__country') || [])].find(o => o.querySelector(`.iti__${CSS.escape(iso)}`)));
       if (!option) { el.click(); return {status: 'manual', detail: 'Choose the saved phone country manually'}; }
       option.click();
-    } else if (f.type.startsWith('custom-') || f.type === 'autocomplete') {
-      if (f.type === 'autocomplete') { el.focus();el.click();nativeSet(el, String(saved.optionLabel||wanted),false);el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true})); }
-      let panel = f.type==='autocomplete' ? await until(()=>panelFor(el),2500) : await openSelect(el);
-      if (!panel && f.type==='autocomplete') { el.dispatchEvent(new KeyboardEvent('keyup',{key:'a',bubbles:true})); panel = await openSelect(el); }
-      if (!panel) {if(f.type==='autocomplete')nativeSet(el,current,false);return {status: 'manual', detail: 'Dropdown did not open; current value restored'};}
+    } else if (f.type === 'autocomplete') {
+      return autocompleteFill(el, C.text(saved.optionLabel || wanted), current);
+    } else if (f.type.startsWith('custom-')) {
+      if (!await openSelect(el)) return {status: 'manual', detail: 'Dropdown did not open; current value restored'};
       if (f.type === 'custom-multiselect') {
         // Store individual option texts when the user opens a multiselect. Never split
         // on commas: a single option may contain commas.
@@ -303,7 +334,7 @@
       }
       const targetText=saved.optionLabel||wanted;
       const option = await findOption(el,targetText);
-      if (!option) { C.log('Error', 'No matching option', {optionCount: optionsFor(el).length, panel: shape(panelFor(el))}); closePanel(el); if (f.type === 'autocomplete') nativeSet(el, current); return {status: 'manual', detail: 'No exact dropdown match; choose it manually'}; }
+      if (!option) { C.log('Error', 'No matching option', {optionCount: optionsFor(el).length, panel: shape(panelFor(el))}); closePanel(el); return {status: 'manual', detail: 'No exact dropdown match; choose it manually'}; }
       option.click();
     } else if (f.type === 'rich-text') {
       el.textContent = String(wanted); el.dispatchEvent(new Event('input', {bubbles: true}));

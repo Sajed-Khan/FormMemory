@@ -18,7 +18,7 @@ function paintProgress(progress=state?.progress||{}){
     $('progressDetail').textContent=state.recording?'Recording entries and files locally.':'Record missing fields once to increase coverage.';
   }
 }
-function jsonData(){return {version:3,extensionVersion:'1.4.0',exportedAt:new Date().toISOString(),recording:state.recording,fileContentsIncluded:false,lastFillProgress:state.progress||{},frameErrors:state.frames.map(f=>f.error).filter(Boolean),savedAnswers:state.saved,detectedFields:state.frames.flatMap(frame=>frame.fields.map(({value,saved,...f})=>({...f,scope:frame.scope,currentValue:f.blocked?'[excluded]':value,savedValue:saved})))};}
+function jsonData(){return {version:3,extensionVersion:'1.5.0',exportedAt:new Date().toISOString(),recording:state.recording,fileContentsIncluded:false,lastFillProgress:state.progress||{},frameErrors:state.frames.map(f=>f.error).filter(Boolean),savedAnswers:state.saved,detectedFields:state.frames.flatMap(frame=>frame.fields.map(({value,saved,...f})=>({...f,scope:frame.scope,currentValue:f.blocked?'[excluded]':value,savedValue:saved})))};}
 function startProgress(){clearInterval(progressTimer);progressTimer=setInterval(async()=>{try{paintProgress((await call('PROGRESS_STATUS')).progress);}catch{}},300);}
 async function call(type, extra = {}) {
   const result = await chrome.runtime.sendMessage({type, tabId: tab.id, ...extra});
@@ -102,7 +102,6 @@ $('fill').onclick = () => run(async () => {
   const errors=replies.filter(r=>r?.error).map(r=>r.error);
   notice(errors.length ? errors.join(' · ') : results.length ? `${results.filter(r=>r.status === 'filled').length} filled · ${results.filter(r=>['manual','unsaved'].includes(r.status)).length} missing or need attention. Review the fields below.` : 'No saved answers matched this page yet. Record your entries first.',errors.length>0);
 });
-$('backup').onclick = () => chrome.tabs.create({url: chrome.runtime.getURL('data.html')});
 $('refresh').onclick = () => run(async()=>{await refresh();notice('Fields refreshed.');});
 $('liveTab').onclick = () => {view='live';render();}; $('savedTab').onclick = () => {view='saved';render();}; $('jsonTab').onclick=()=>{view='json';render();};$('search').oninput = () => render();
 $('downloadJson').onclick=()=>{const blob=new Blob([JSON.stringify(jsonData(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='FormMemory-saved-answers.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};

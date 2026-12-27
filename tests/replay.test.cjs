@@ -47,3 +47,9 @@ test('opens a dropdown that only reacts to mousedown, and logs no answer values'
  const el=d.querySelector('#c'),panel=d.querySelector('[role=listbox]');el.addEventListener('mousedown',()=>panel.hidden=false);panel.firstChild.onclick=()=>{el.textContent='Monthly';panel.hidden=true};
  assert.equal((await F.fill(el,{value:'Monthly'},true)).status,'filled');assert.ok(lines.some(l=>l.includes('[Info]')));assert.ok(!lines.join().includes('Monthly'));w.close();
 });
+test('suggestion box that only answers a city search still gets the full location',async()=>{
+ const {w,d,F}=setup('<label>Current Location</label><input role="combobox" aria-haspopup="true" id="a"><div role="listbox" hidden></div>');
+ const el=d.querySelector('#a'),panel=d.querySelector('[role=listbox]'),full='Dubai, Dubai, United Arab Emirates';
+ el.addEventListener('input',()=>{panel.innerHTML='';panel.hidden=el.value!=='Dubai';if(!panel.hidden){const o=d.createElement('div');o.setAttribute('role','option');o.textContent=full;o.onclick=()=>{el.value=full;panel.hidden=true};panel.append(o);}});
+ assert.equal((await F.fill(el,{value:full,optionLabel:full},true)).status,'filled');assert.equal(el.value,full);w.close();
+});

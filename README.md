@@ -1,4 +1,6 @@
-# Form Memory 1.4
+# Form Memory 1.5
+
+1.5: suggestion boxes are searched by the first part of the saved answer; export/import is inside the popup.
 
 1.4: better dropdown opening, console log (filter for `FormMemory`), dark popup.
 
