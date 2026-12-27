@@ -178,6 +178,7 @@
         const key = item.data.key; await progress(true, item.data.label);
         const result = await fillOne(item, plan);
         results.set(key, result); completed++;
+        C.log(result.status === 'filled' ? 'OK' : ['manual', 'unsaved'].includes(result.status) ? (result.status === 'manual' ? 'Error' : 'Warn') : 'Info', `${item.data.label} (${item.data.type}): ${result.detail}`);
         if (result.status === 'filled') filled++; else if (result.status === 'manual' || result.status === 'unsaved') manual++; else skipped++;
         await progress(true, item.data.label);
         // Country/radio selections can reveal dependent controls on this same step.
@@ -185,7 +186,7 @@
       }
       // Recheck everything: dropdowns often load late or get reset by a later choice.
       const matches = (data, saved) => C.same(data.value, saved.value) || (typeof data.value === 'string' && C.sameOption(data.value, saved.optionLabel || saved.value));
-      for (let pass = 0; pass < 3 && !message.key; pass++) {
+      for (let pass = 0; pass < 2 && !message.key; pass++) {
         await wait(600);
         let retried = 0;
         const all = fields(), data = all.map(f => f.data);
@@ -195,7 +196,8 @@
           if (before?.status === 'skipped' || before?.status === 'unchanged' && !isBlank(item.data)) continue;
           if (matches(item.data, saved) || !(isBlank(item.data) || message.overwrite)) continue;
           await progress(true, 'Rechecking: ' + item.data.label);
-          results.set(item.data.key, await fillOne(item, all)); retried++;
+          const again = await fillOne(item, all); results.set(item.data.key, again); retried++;
+          C.log(again.status === 'manual' ? 'Error' : 'OK', `Recheck ${pass + 1}: ${item.data.label} (${item.data.type}): ${again.detail}`);
         }
         if (!retried) break;
       }
@@ -210,7 +212,9 @@
           if (!(item.data.type === 'radio' && all.some(o => o.data.type === 'radio' && o.data.section === item.data.section && (o.data.value || find(o.data, data)?.value)))) mark(item);
         } else if (saved && before?.status === 'filled' && !attached && isBlank(item.data) && saved.value !== false) results.set(item.data.key, { status: 'manual', detail: 'The website cleared this value; choose it manually' });
       }
-      const list = [...results.values()], count = (...k) => list.filter(r => k.includes(r.status)).length;
+      const list = [...results.values()];
+      C.log('Info', `Fill finished on ${location.host}`, {fields: all.length, version: '1.4.0'});
+      const count = (...k) => list.filter(r => k.includes(r.status)).length;
       completed = list.length; filled = count('filled'); manual = count('manual', 'unsaved'); skipped = count('skipped', 'unchanged');
       return { ok: true, results: list };
     } finally { filling = false; await progress(false); }

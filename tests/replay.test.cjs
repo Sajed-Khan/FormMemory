@@ -41,3 +41,9 @@ test('selection verifies replacement control instead of detached host',async()=>
  const el=d.querySelector('mat-select'),panel=d.querySelector('[role=listbox]');el.querySelector('.mat-select-trigger').onclick=()=>panel.hidden=false;panel.firstChild.onclick=()=>{const clone=el.cloneNode(true);clone.querySelector('span span').textContent='Monthly';el.replaceWith(clone);panel.hidden=true;};
  assert.equal((await F.fill(el,{value:'Monthly'},true)).status,'filled');w.close();
 });
+test('opens a dropdown that only reacts to mousedown, and logs no answer values',async()=>{
+ const {w,d,F}=setup('<label>Period</label><div role="combobox" id="c"><span></span></div><div role="listbox" hidden><div role="option">Monthly</div></div>');
+ const lines=[];w.console.log=(...a)=>lines.push(a.join(' '));
+ const el=d.querySelector('#c'),panel=d.querySelector('[role=listbox]');el.addEventListener('mousedown',()=>panel.hidden=false);panel.firstChild.onclick=()=>{el.textContent='Monthly';panel.hidden=true};
+ assert.equal((await F.fill(el,{value:'Monthly'},true)).status,'filled');assert.ok(lines.some(l=>l.includes('[Info]')));assert.ok(!lines.join().includes('Monthly'));w.close();
+});

@@ -98,7 +98,13 @@
     const x = norm(a).replace(/\./g, ''), y = norm(b).replace(/\./g, '');
     return x === y || synonyms.some(s => s.includes(x) && s.includes(y));
   }
-  const api = {concept, sharedId, profile, lookup, sameOption, group, text, norm, words, empty, placeholder, blocked, scope, key, same, canSave, validateRecord, hint, hints, match};
+  const colors = {Error:'#ff4d4f', Warn:'#ffa940', OK:'#52c41a', Info:'#40a9ff'};
+  // Console log for debugging. Callers pass labels and page structure, never answer values.
+  function log(level, message, details) {
+    const line = [`%c[${level}]%c [FormMemory] ${message}`, `color:${colors[level]};font-weight:bold`, 'color:inherit'];
+    console.log(...line, ...(details === undefined ? [] : [JSON.stringify(details)]));
+  }
+  const api = {log, concept, sharedId, profile, lookup, sameOption, group, text, norm, words, empty, placeholder, blocked, scope, key, same, canSave, validateRecord, hint, hints, match};
   root.FormMemoryCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

@@ -1,9 +1,11 @@
-# Form Memory 1.3
+# Form Memory 1.4
+
+1.4: better dropdown opening, console log (filter for `FormMemory`), dark popup.
 
 ## New in 1.3
 
 - Answers are reused across websites, matched by meaning (for example Mobile and Phone). This replaces the separate-storage behaviour described below. Forget removes the answer everywhere.
-- Fill rechecks the page up to three times and retries empty fields.
+- Fill rechecks the page up to twice and retries empty fields.
 - Fields with nothing saved get a red outline.
 - "Export / import answers" saves or restores all answers and files. The backup is not encrypted.
 - Other websites still need "Enable on this website" once.

@@ -142,24 +142,53 @@
     el.dispatchEvent(new Event('input', {bubbles: true}));
     if(commit) {el.dispatchEvent(new Event('change', {bubbles: true}));el.dispatchEvent(new Event('blur', {bubbles: true}));}
   }
+  const panelSelector = '[role="listbox"],.mat-select-panel,.mat-mdc-select-panel,.mat-autocomplete-panel,ng-dropdown-panel,.ant-select-dropdown,.p-dropdown-panel,.select2-results__options,.choices__list--dropdown,.dropdown-menu.show,[class*="select__menu"]';
+  const optionSelector = '[role="option"],mat-option,.ng-option,.ant-select-item-option,.p-dropdown-item,.select2-results__option,.choices__item--selectable,.dropdown-item,[class*="select__option"]';
+  const opened = new WeakMap();
+  const visiblePanels = () => [...document.querySelectorAll(panelSelector)].filter(visible);
   function panelFor(el) {
     const ids = [el.getAttribute('aria-controls'), el.getAttribute('aria-owns'), el.id ? el.id + '-panel' : ''].filter(Boolean).flatMap(s => s.split(/\s+/));
-    for (const id of ids) { const p = document.getElementById(id); if (visible(p) && (p.matches('[role="listbox"],.mat-select-panel,.mat-mdc-select-panel,.mat-autocomplete-panel') || p.querySelector('[role="option"],mat-option'))) return p; }
-    const panels = [...document.querySelectorAll('[role="listbox"],.mat-select-panel,.mat-mdc-select-panel,.mat-autocomplete-panel')].filter(visible);
+    for (const id of ids) { const p = document.getElementById(id); if (visible(p) && (p.matches(panelSelector) || p.querySelector(optionSelector))) return p; }
+    if (visible(opened.get(el))) return opened.get(el);
+    const panels = visiblePanels();
     return panels.length === 1 ? panels[0] : null;
   }
   function optionText(el) { return C.text(el.querySelector('.mat-option-text,.mdc-list-item__primary-text')?.textContent || el.textContent); }
-  function optionsFor(el) { return [...(panelFor(el)?.querySelectorAll('[role="option"],mat-option') || [])].filter(o => visible(o) && o.getAttribute('aria-disabled') !== 'true' && !o.matches('[disabled],.mat-option-disabled,.mat-mdc-option-disabled')); }
+  function optionsFor(el) { return [...(panelFor(el)?.querySelectorAll(optionSelector) || [])].filter(o => visible(o) && o.getAttribute('aria-disabled') !== 'true' && !o.matches('[disabled],.mat-option-disabled,.mat-mdc-option-disabled,.ng-option-disabled')); }
+  // Tags, classes and ARIA attributes only: no text or values, so logs hold no answers.
+  function shape(el) {
+    if (!el) return null;
+    const one = n => `<${n.tagName.toLowerCase()}${['id','class','role','type','aria-expanded','aria-haspopup','aria-controls','aria-owns','readonly','disabled'].filter(a => n.hasAttribute(a)).map(a => ` ${a}="${n.getAttribute(a).slice(0,100)}"`).join('')}>`;
+    return {control: one(el), parents: [el.parentElement, el.parentElement?.parentElement].filter(Boolean).map(one), children: [...el.querySelectorAll('*')].slice(0, 8).map(one)};
+  }
+  function press(target) {
+    const view = target.ownerDocument.defaultView;
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      const Event = type.startsWith('pointer') && view.PointerEvent || view.MouseEvent;
+      target.dispatchEvent(new Event(type, {bubbles: true, cancelable: true, button: 0, pointerType: 'mouse'}));
+      if (type === 'mousedown') target.focus?.();
+    }
+  }
+  const key = (el, name, code) => el.dispatchEvent(new KeyboardEvent('keydown', {key: name, code: name === ' ' ? 'Space' : name, keyCode: code, which: code, bubbles: true, cancelable: true}));
+  // Libraries open on different events, so try each in turn and stop at the first that works.
   async function openSelect(el) {
-    if(panelFor(el) && el.getAttribute('aria-expanded')==='true')return panelFor(el);
-    el.focus();
-    (el.querySelector('.mat-select-trigger,.mat-mdc-select-trigger,[data-slot="select-trigger"]')||el).click();
-    let panel=await until(()=>panelFor(el),700);
-    if(!panel){el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,altKey:true,bubbles:true}));panel=await until(()=>panelFor(el),1500);}
-    if(!panel){el.click();panel=await until(()=>panelFor(el),1500);}
-    return panel;
+    if (panelFor(el) && el.getAttribute('aria-expanded') === 'true') return panelFor(el);
+    const before = new Set(visiblePanels());
+    const trigger = el.querySelector('.mat-select-trigger,.mat-mdc-select-trigger,[data-slot="select-trigger"],.ng-select-container,.ant-select-selector') || el.closest('.ng-select-container,.ant-select-selector,[class*="select__control"]') || el;
+    const arrow = el.closest('mat-form-field,ng-select,.ant-select,[class*="select"]')?.querySelector('.mat-select-arrow-wrapper,.mat-mdc-select-arrow-wrapper,.ng-arrow-wrapper,[class*="indicator"],[class*="arrow"]');
+    const found = () => { const fresh = visiblePanels().filter(p => !before.has(p)); if (fresh.length) opened.set(el, fresh[fresh.length - 1]); return panelFor(el); };
+    const attempts = [['mouse press', () => { el.focus(); press(trigger); }], ['click', () => trigger.click()], ['ArrowDown', () => key(el, 'ArrowDown', 40)],
+      ['Enter', () => key(el, 'Enter', 13)], ['Space', () => key(el, ' ', 32)], ['arrow icon', () => { if (arrow) { press(arrow); arrow.click(); } }], ['host click', () => el.click()]];
+    for (const [name, act] of attempts) {
+      act();
+      const panel = await until(found, 400);
+      if (panel) { C.log('Info', `Dropdown opened by ${name}`); return panel; }
+    }
+    C.log('Error', 'Dropdown did not open', {tried: attempts.map(a => a[0]), ...shape(el)});
+    return null;
   }
   async function findOption(el,target) {
+    C.log('Info', 'Looking for the saved option', {optionsVisible: optionsFor(el).length});
     const exact=()=>{const matches=optionsFor(el).filter(o=>C.sameOption(optionText(o),target));return matches.length===1?matches[0]:null;};
     let option=await until(exact,600);if(option)return option;
     const panel=panelFor(el),search=panel?.querySelector('input:not([type="hidden"])');
@@ -259,7 +288,8 @@
       option.click();
     } else if (f.type.startsWith('custom-') || f.type === 'autocomplete') {
       if (f.type === 'autocomplete') { el.focus();el.click();nativeSet(el, String(saved.optionLabel||wanted),false);el.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',keyCode:40,which:40,bubbles:true})); }
-      const panel = f.type==='autocomplete' ? await until(()=>panelFor(el),5000) : await openSelect(el);
+      let panel = f.type==='autocomplete' ? await until(()=>panelFor(el),2500) : await openSelect(el);
+      if (!panel && f.type==='autocomplete') { el.dispatchEvent(new KeyboardEvent('keyup',{key:'a',bubbles:true})); panel = await openSelect(el); }
       if (!panel) {if(f.type==='autocomplete')nativeSet(el,current,false);return {status: 'manual', detail: 'Dropdown did not open; current value restored'};}
       if (f.type === 'custom-multiselect') {
         // Store individual option texts when the user opens a multiselect. Never split
@@ -273,7 +303,7 @@
       }
       const targetText=saved.optionLabel||wanted;
       const option = await findOption(el,targetText);
-      if (!option) { closePanel(el); if (f.type === 'autocomplete') nativeSet(el, current); return {status: 'manual', detail: 'No exact dropdown match; choose it manually'}; }
+      if (!option) { C.log('Error', 'No matching option', {optionCount: optionsFor(el).length, panel: shape(panelFor(el))}); closePanel(el); if (f.type === 'autocomplete') nativeSet(el, current); return {status: 'manual', detail: 'No exact dropdown match; choose it manually'}; }
       option.click();
     } else if (f.type === 'rich-text') {
       el.textContent = String(wanted); el.dispatchEvent(new Event('input', {bubbles: true}));
