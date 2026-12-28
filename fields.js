@@ -190,10 +190,11 @@
   }
   async function findOption(el,target) {
     C.log('Info', 'Looking for the saved option', {optionsVisible: optionsFor(el).length});
-    const exact=()=>{const matches=optionsFor(el).filter(o=>C.sameOption(optionText(o),target));return matches.length===1?matches[0]:null;};
-    let option=await until(exact,600);if(option)return option;
-    const panel=panelFor(el),search=panel?.querySelector('input:not([type="hidden"])');
-    if(search){search.focus();nativeSet(search,String(target),false);option=await until(exact,2000);if(option)return option;}
+    const exact=()=>C.pick(optionsFor(el),optionText,target);
+    const wait=()=>waitForOption(()=>optionsFor(el),exact,()=>panelFor(el));
+    let option=await wait();if(option)return option;
+    const panel=panelFor(el),search=panel?.querySelector('input:not([type="hidden"])')||(el.matches('input:not([readonly])')?el:el.querySelector('input:not([type="hidden"]):not([readonly])'));
+    if(search){for(const query of C.queries(target)){search.focus();nativeSet(search,query,false);search.dispatchEvent(new KeyboardEvent('keyup',{key:query.slice(-1),bubbles:true}));option=await wait();if(option)return option;}nativeSet(search,'',false);await sleep(300);}
     const scroller=panel?.querySelector('cdk-virtual-scroll-viewport')||panel;
     if(scroller && scroller.scrollHeight>scroller.clientHeight && scroller.clientHeight>0){
       scroller.scrollTop=0;
@@ -206,31 +207,41 @@
     const backdrop = document.querySelector('.cdk-overlay-backdrop');
     if (visible(backdrop)) backdrop.click();
   }
-  const loose = v => C.norm(v).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const busy = panel => [...(panel || document).querySelectorAll('[aria-busy="true"],mat-spinner,mat-progress-spinner,.mat-mdc-progress-spinner,.ng-spinner-loader,.ant-spin-spinning,.select__loading-indicator')].some(visible)
+    || !!panel && /\b(loading|searching|please wait)\b/i.test(panel.textContent);
+  // Returns as soon as the match appears. Otherwise gives up once the list has settled, or after 20 seconds.
+  async function waitForOption(read, find, panel = () => null) {
+    const start = Date.now(); let last = null, changed = Date.now();
+    for (;;) {
+      const found = find(); if (found) return found;
+      const list = read(), signature = list.map(o => o.textContent).join('|');
+      if (signature !== last) { last = signature; changed = Date.now(); }
+      const quiet = Date.now() - changed;
+      if (Date.now() - start > 20000 || !busy(panel()) && quiet > (list.length ? 3000 : 6000)) return null;
+      await sleep(100);
+    }
+  }
+  function typeText(input, text) {
+    input.focus(); nativeSet(input, '', false);
+    for (let i = 1; i <= text.length; i++) {
+      input.dispatchEvent(new KeyboardEvent('keydown', {key: text[i - 1], bubbles: true}));
+      nativeSet(input, text.slice(0, i), false);
+      input.dispatchEvent(new KeyboardEvent('keyup', {key: text[i - 1], bubbles: true}));
+    }
+  }
   async function autocompleteFill(el, label, current) {
-    const first = label.split(',')[0].trim();
-    // Location boxes often return nothing for "City, State, Country", so search by the first part.
-    const queries = [...new Set([first, label, first.split(' ')[0]])].filter(Boolean);
+    const queries = C.queries(label);
     let seen = 0;
     for (const [n, query] of queries.entries()) {
       el.blur(); await until(() => !visiblePanels().length, 500);
-      el.focus(); el.click(); nativeSet(el, '', false);
-      for (let i = 1; i <= query.length; i++) {
-        const char = query[i - 1];
-        el.dispatchEvent(new KeyboardEvent('keydown', {key: char, bubbles: true}));
-        nativeSet(el, query.slice(0, i), false);
-        el.dispatchEvent(new KeyboardEvent('keyup', {key: char, bubbles: true}));
-      }
-      const option = await until(() => {
-        const matches = optionsFor(el).filter(o => loose(optionText(o)) === loose(label) || C.sameOption(optionText(o), label));
-        return matches.length === 1 ? matches[0] : null;
-      }, 4000);
+      el.focus(); el.click(); typeText(el, query);
+      const option = await waitForOption(() => optionsFor(el), () => C.pick(optionsFor(el), optionText, label), () => panelFor(el));
       seen = optionsFor(el).length;
       C.log('Info', `Suggestion search ${n + 1} of ${queries.length}`, {typedCharacters: query.length, suggestions: seen, matched: !!option});
       if (!option) continue;
-      const picked = loose(optionText(option));
+      const picked = optionText(option);
       option.click();
-      const accepted = () => [picked, loose(label), loose(first)].includes(loose(el.value));
+      const accepted = () => [picked, label, label.split(',')[0]].some(v => C.sameOption(el.value, v));
       return await until(accepted, 2000) ? {status: 'filled', detail: 'Picked the matching suggestion'} : {status: 'manual', detail: 'Website changed/rejected the value; review this field'};
     }
     C.log('Error', 'No suggestion matched', {lastSuggestionCount: seen, ...shape(el)});
@@ -301,6 +312,7 @@
     const phoneIsEmpty = f.type === 'phone-country' && !el.closest('.iti')?.querySelector('input[type="tel"]')?.value;
     if (!overwrite && !phoneIsEmpty && !C.empty(current) && current !== false) return {status: 'skipped', detail: 'Existing value kept'};
     const wanted = saved.value;
+    let chosenText = '';
     if(f.widget==='datepicker')return calendarFill(el,saved);
     if (f.type === 'checkbox' || f.type === 'radio') {
       if (f.type === 'radio' && !wanted) return {status: 'skipped', detail: 'Only selected radio answers are replayed'};
@@ -308,9 +320,11 @@
       if (current !== wanted) el.click();
     } else if (f.type === 'select' || f.type === 'multiselect') {
       const targets = Array.isArray(wanted) ? wanted : [wanted];
-      const found = targets.map(t => [...el.options].filter(o => !o.disabled && C.sameOption(o.textContent, t)));
-      if (found.some(list => list.length !== 1)) return {status: 'manual', detail: 'Saved option missing or ambiguous'};
-      [...el.options].forEach(o => { o.selected = found.some(list => list[0] === o); });
+      const enabled = () => [...el.options].filter(o => !o.disabled);
+      const choose = () => targets.map(t => C.pick(enabled(), o => o.textContent, t));
+      const found = await waitForOption(enabled, () => { const all = choose(); return all.every(Boolean) ? all : null; }) || choose();
+      if (found.some(o => !o)) return {status: 'manual', detail: 'Saved option missing or ambiguous'};
+      [...el.options].forEach(o => { o.selected = found.includes(o); });
       el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true}));
     } else if (f.type === 'phone-country') {
       el.click();
@@ -326,15 +340,17 @@
         // Store individual option texts when the user opens a multiselect. Never split
         // on commas: a single option may contain commas.
         if (!Array.isArray(wanted)) { closePanel(el); return {status: 'manual', detail: 'Open this multiselect once while recording to learn its selections'}; }
-        const opts = optionsFor(el);
-        if (wanted.some(t => opts.filter(o => C.norm(optionText(o)) === C.norm(t)).length !== 1)) { closePanel(el); return {status: 'manual', detail: 'Some saved options are unavailable'}; }
-        for (const o of opts) if ((o.getAttribute('aria-selected') === 'true') !== wanted.some(t => C.norm(t) === C.norm(optionText(o)))) o.click();
+        const choose = () => wanted.map(t => C.pick(optionsFor(el), optionText, t));
+        const chosen = await waitForOption(() => optionsFor(el), () => { const all = choose(); return all.every(Boolean) ? all : null; }, () => panelFor(el));
+        if (!chosen) { closePanel(el); return {status: 'manual', detail: 'Some saved options are unavailable'}; }
+        for (const o of optionsFor(el)) if ((o.getAttribute('aria-selected') === 'true') !== chosen.includes(o)) o.click();
         closePanel(el);
         return {status: 'filled', detail: 'Selected saved options'};
       }
       const targetText=saved.optionLabel||wanted;
       const option = await findOption(el,targetText);
       if (!option) { C.log('Error', 'No matching option', {optionCount: optionsFor(el).length, panel: shape(panelFor(el))}); closePanel(el); return {status: 'manual', detail: 'No exact dropdown match; choose it manually'}; }
+      chosenText = optionText(option);
       option.click();
     } else if (f.type === 'rich-text') {
       el.textContent = String(wanted); el.dispatchEvent(new Event('input', {bubbles: true}));
@@ -348,7 +364,7 @@
       const live=el.isConnected?el:scan().find(x=>x.data.key===f.key)?.el;
       if(!live)return false;
       const actual=value(live,f.type);
-      return C.same(actual,wanted) || (f.type==='select' && C.sameOption(actual,wanted)) || (f.type==='date' && actual===parseDate(wanted)) || (f.type==='number' && actual===String(wanted).replace(/,/g,'')) || ((f.type.startsWith('custom-')||f.type==='autocomplete') && typeof actual==='string' && C.norm(actual)===C.norm(saved.optionLabel||wanted));
+      return C.same(actual,wanted) || (f.type==='select' && C.sameOption(actual,wanted)) || (f.type==='date' && actual===parseDate(wanted)) || (f.type==='number' && actual===String(wanted).replace(/,/g,'')) || ((f.type.startsWith('custom-')||f.type==='autocomplete') && typeof actual==='string' && (C.sameOption(actual,saved.optionLabel||wanted)||!!chosenText&&C.sameOption(actual,chosenText)));
     };
     if(!await until(accepted,2000)) return {status: 'manual', detail: 'Website changed/rejected the value; review this field'};
     return {status: 'filled', detail: 'Filled'};

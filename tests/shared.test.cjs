@@ -12,3 +12,12 @@ test('radio answers need their question and the newest choice wins',()=>{
   assert.deepEqual(Object.values(C.profile([a,b])).map(r=>r.label),['No']);
   assert.equal(C.sharedId(f('Yes',true,'radio')),'');
 });
+test('different wording matches, different places do not',()=>{
+ const pick=(list,w)=>C.pick(list,x=>x,w);
+ assert.equal(pick(['Republic of Czeck','Chad'],'Czeck'),'Republic of Czeck');
+ assert.equal(pick(['Czechia'],'Czech Republic'),'Czechia');
+ assert.equal(pick(['South Sudan'],'Sudan'),null);
+ assert.equal(pick(['Democratic Republic of the Congo'],'Congo'),null);
+ assert.equal(pick(['Nigeria'],'Niger'),null);
+ assert.equal(pick(['Republic of the Congo','Congo'],'Congo'),'Congo');
+});

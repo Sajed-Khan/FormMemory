@@ -94,9 +94,26 @@
     return shared[id] || null;
   }
   const synonyms = [['uae','united arab emirates'],['usa','us','united states','united states of america'],['uk','united kingdom'],['male','m'],['female','f'],['immediate','immediately','0 days'],['1 month','30 days','one month'],['2 months','60 days','two months'],['3 months','90 days','three months']];
+  synonyms.push(['czech republic','czechia']);
+  const plain = v => norm(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\./g, '').replace(/[,()/-]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Words that do not change which place or choice is meant. "Democratic", "South" etc. do.
+  const filler = ['of','the','republic','kingdom','state','federation'];
+  const significant = v => { const all = plain(v).split(' '), kept = all.filter(w => !filler.includes(w)); return (kept.length ? kept : all).sort().join(' '); };
   function sameOption(a, b) {
-    const x = norm(a).replace(/\./g, ''), y = norm(b).replace(/\./g, '');
-    return x === y || synonyms.some(s => s.includes(x) && s.includes(y));
+    const x = plain(a), y = plain(b);
+    return x === y || significant(a) === significant(b) || synonyms.some(s => [x, significant(a)].some(v => s.includes(v)) && [y, significant(b)].some(v => s.includes(v)));
+  }
+  // Exact wording wins; an equivalent wording is used only when exactly one option fits.
+  function pick(options, textOf, wanted) {
+    const exact = options.filter(o => plain(textOf(o)) === plain(wanted));
+    const found = exact.length ? exact : options.filter(o => sameOption(textOf(o), wanted));
+    return found.length === 1 ? found[0] : null;
+  }
+  // What to type into a search box: the part before the first comma, then single key words.
+  function queries(label) {
+    const first = text(label).split(',')[0].trim();
+    const keywords = first.split(/\s+/).filter(w => w.length > 2 && !filler.includes(w.toLowerCase())).sort((a, b) => b.length - a.length);
+    return [...new Set([first, ...keywords.slice(0, 2)])].filter(Boolean);
   }
   const colors = {Error:'#ff4d4f', Warn:'#ffa940', OK:'#52c41a', Info:'#40a9ff'};
   // Console log for debugging. Callers pass labels and page structure, never answer values.
@@ -104,7 +121,7 @@
     const line = [`%c[${level}]%c [FormMemory] ${message}`, `color:${colors[level]};font-weight:bold`, 'color:inherit'];
     console.log(...line, ...(details === undefined ? [] : [JSON.stringify(details)]));
   }
-  const api = {log, concept, sharedId, profile, lookup, sameOption, group, text, norm, words, empty, placeholder, blocked, scope, key, same, canSave, validateRecord, hint, hints, match};
+  const api = {pick, queries, log, concept, sharedId, profile, lookup, sameOption, group, text, norm, words, empty, placeholder, blocked, scope, key, same, canSave, validateRecord, hint, hints, match};
   root.FormMemoryCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

@@ -53,3 +53,9 @@ test('suggestion box that only answers a city search still gets the full locatio
  el.addEventListener('input',()=>{panel.innerHTML='';panel.hidden=el.value!=='Dubai';if(!panel.hidden){const o=d.createElement('div');o.setAttribute('role','option');o.textContent=full;o.onclick=()=>{el.value=full;panel.hidden=true};panel.append(o);}});
  assert.equal((await F.fill(el,{value:full,optionLabel:full},true)).status,'filled');assert.equal(el.value,full);w.close();
 });
+test('slow searchable list with different wording is waited for',async()=>{
+ const {w,d,F}=setup('<label>Country</label><input role="combobox" aria-haspopup="true" id="a"><div role="listbox" hidden></div>');
+ const el=d.querySelector('#a'),panel=d.querySelector('[role=listbox]');let timer;
+ el.addEventListener('input',()=>{clearTimeout(timer);panel.hidden=true;panel.innerHTML='';if(el.value==='Czeck')timer=setTimeout(()=>{panel.hidden=false;const o=d.createElement('div');o.setAttribute('role','option');o.textContent='Republic of Czeck';o.onclick=()=>{el.value=o.textContent;panel.hidden=true};panel.append(o);},4000);});
+ assert.equal((await F.fill(el,{value:'Czeck'},true)).status,'filled');assert.equal(el.value,'Republic of Czeck');w.close();
+});

@@ -1,4 +1,6 @@
-# Form Memory 1.5
+# Form Memory 1.6
+
+1.6: all dropdown types wait for slow lists (up to 20 seconds), search by key words, and accept equivalent wording.
 
 1.5: suggestion boxes are searched by the first part of the saved answer; export/import is inside the popup.
 
