@@ -3,7 +3,8 @@
   const C = root.FormMemoryCore;
   const selector = 'input,textarea,select,mat-select,[role="combobox"],[role="checkbox"],[role="radio"],[contenteditable="true"],.iti__selected-flag';
   const visible = el => !!el && el.isConnected && !el.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && !!el.getClientRects().length;
-  const clean = s => C.text(s).replace(/\s*\*\s*$/, '');
+  const rawClean = s => C.text(s).replace(/\s*\*\s*$/, '');
+  const clean = v => rawClean(String(v || '').replace(/SVGs not supported by this browser\.?/gi, ' ').replace(/\(\s*optional\s*\)/gi, ' ')).replace(/^[\s*]+|[\s*]+$/g, '');
   function labelInfo(el) {
     const usable=s=>clean(s) && !C.placeholder(clean(s));
     const associated=[...(el.labels||[])].map(l=>clean(l.textContent)).filter(usable).join(' ');
@@ -11,7 +12,8 @@
     if(associated && !/^choose date$/i.test(associated)) return {text:associated,source:'associated label'};
     const aria=clean(el.getAttribute('aria-label'));
     if(usable(aria)) return {text:aria,source:'aria-label'};
-    const refs=(el.getAttribute('aria-labelledby')||'').split(/\s+/).filter(id=>id&&!/select-value/.test(id)).map(id=>el.ownerDocument.getElementById(id)?.textContent||'').filter(usable).join(' ');
+    const groupRefs=el.matches('input[type="radio"],[role="radio"],input[type="checkbox"],[role="checkbox"]')?(el.closest('fieldset,[role="group"],[role="radiogroup"]')?.getAttribute('aria-labelledby')||'').split(/\s+/):[];
+    const refs=(el.getAttribute('aria-labelledby')||'').split(/\s+/).filter(id=>id&&!/select-value/.test(id)&&!groupRefs.includes(id)).map(id=>el.ownerDocument.getElementById(id)?.textContent||'').filter(usable).join(' ');
     if(usable(refs)) return {text:clean(refs),source:'aria-labelledby'};
     const compound=(el.closest('.control-field')?.querySelectorAll('input:not([type="hidden"]),textarea,select,mat-select').length||0)>1;
     const questionInfo=question && !question.querySelector('input,select,textarea,mat-select') && usable(question.textContent) ? {text:clean(question.textContent),source:'question text'} : null;
@@ -55,7 +57,8 @@
     }
     const group = el.closest('fieldset,[role="group"],[role="radiogroup"]');
     if (!group) return '';
-    return clean(group.querySelector('legend')?.textContent || group.getAttribute('aria-label') || '');
+    const named = (group.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => el.ownerDocument.getElementById(id)?.textContent || '').join(' ');
+    return clean(group.querySelector('legend')?.textContent || group.getAttribute('aria-label') || named);
   }
   function phoneValue(el) {
     const flag = el.querySelector('.iti__flag');
@@ -82,7 +85,7 @@
     const info=labelInfo(el); let label = info.text;
     if (el.matches('input[type="tel"]') && el.closest('.iti')) label = 'Mobile';
     if (type === 'phone-country') label = 'Mobile — country code';
-    if (type === 'file' && (!label || info.source==='preceding text' || /^(preview|reupload|browse file)$/i.test(label))) label = /image|png|jpg|jpeg/i.test(el.accept) ? 'Profile photo' : 'Resume / attachment';
+    if (type === 'file' && (!label || el.dataset.ui === 'resume' || /choose file|drag|drop/i.test(label) || info.source==='preceding text' || /^(preview|reupload|browse file)$/i.test(label))) label = /image|png|jpg|jpeg/i.test(el.accept) ? 'Profile photo' : 'Resume / attachment';
     const f = {label: label || 'Unlabelled field', type, name: el.getAttribute('formcontrolname') || el.name || '', id: el.id || '', autocomplete: el.autocomplete || '', placeholder: el.getAttribute('placeholder') || '', section: section(el)};
     f.labelSource=info.source;
     f.aliases=[f.placeholder,el.getAttribute('data-placeholder'),el.getAttribute('aria-label'),el.title].filter(Boolean);

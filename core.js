@@ -56,7 +56,7 @@
     ['resume', /^(resume|cv|curriculum vitae|resume \/ attachment|(upload )?(your )?(resume|cv))$/], ['photo', /^(profile )?(photo|picture)$/]
   ];
   const autocompletes = {'given-name':'first_name','additional-name':'middle_name','family-name':'last_name',name:'full_name',email:'email','tel':'phone',bday:'birth_date','street-address':'address','address-level2':'city','postal-code':'postal_code','country-name':'country',country:'country'};
-  const clean = v => words(v).replace(/^(please )?((enter|select|choose|upload) )?(your )?/, '').replace(/[?.*:]+$/g, '').trim();
+  const clean = v => words(v).replace(/^[\s*]+/, '').replace(/\s*\(?\bas (per|in|on)( your)? passport\b\)?/, '').replace(/\s*\(optional\)/, '').replace(/^(please )?((enter|select|choose|upload) )?(your )?/, '').replace(/[?.*:]+$/g, '').trim();
   const textual = ['text','email','tel','url','number','search','textarea','rich-text','date','datepicker','select','custom-select','autocomplete'];
   const group = type => textual.includes(type) ? 'value' : ['multiselect','custom-multiselect'].includes(type) ? 'multi' : type;
   function concept(f) {
@@ -86,12 +86,29 @@
     for (const [id, r] of Object.entries(out)) if (r.type === 'radio' && chosen[clean(r.section)] !== id) delete out[id];
     return out;
   }
+  // Radio buttons can reuse an answer first given in a text box or dropdown.
+  const days = v => {
+    const t = norm(v); if (/^immediate/.test(t)) return [0, 0];
+    const n = t.match(/\d+/g); if (!n || !/day|week|month/.test(t)) return null;
+    const unit = /month/.test(t) ? 30 : /week/.test(t) ? 7 : 1, low = n[0] * unit;
+    if (/^(>|more|over|above)/.test(t)) return [low + 1, Infinity];
+    return [low, (n[1] || n[0]) * unit];
+  };
+  function choiceFor(field, shared) {
+    const question = {label: field.section}, known = concept(question);
+    const saved = shared[known ? `value|${known}` : `value||${clean(field.section)}`];
+    if (!saved) return null;
+    const answer = saved.optionLabel || saved.value;
+    const a = known === 'notice_period' && days(answer), o = a && days(field.label);
+    const fits = o ? a[0] >= o[0] && a[1] <= o[1] : sameOption(field.label, answer);
+    return fits ? {...saved, type: 'radio', value: true, optionLabel: undefined} : null;
+  }
   function lookup(field, answers, shared, currentFields = [field]) {
     const local = match(field, answers, currentFields);
     if (local || field.blocked || field.ambiguous) return local;
     const id = sharedId(field);
     if (!id || currentFields.filter(f => sharedId(f) === id).length > 1) return null;
-    return shared[id] || null;
+    return shared[id] || (field.type === 'radio' ? choiceFor(field, shared) : null);
   }
   const synonyms = [['uae','united arab emirates'],['usa','us','united states','united states of america'],['uk','united kingdom'],['male','m'],['female','f'],['immediate','immediately','0 days'],['1 month','30 days','one month'],['2 months','60 days','two months'],['3 months','90 days','three months']];
   synonyms.push(['czech republic','czechia']);

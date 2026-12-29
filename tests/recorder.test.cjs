@@ -103,3 +103,10 @@ test('recheck refills a dropdown the website reset',async()=>{
  const s=h.doc.querySelector('select');h.doc.querySelector('input').addEventListener('input',()=>{s.value='';},{once:true});
  await h.popup({type:'FILL'});assert.equal(s.value,'1');h.w.close();
 });
+test('Workable-style starred labels and custom radios are filled from another site',async()=>{
+ const h=await setup('<span><strong>*</strong><span id="f">First name</span></span><input aria-labelledby="f" name="firstname"><span id="q">Notice Period</span><fieldset role="radiogroup" aria-labelledby="q"><div role="radio" aria-checked="false" aria-labelledby="q a"><span id="a">0-15 Days</span></div><div role="radio" aria-checked="false" aria-labelledby="q b"><span id="b">1 Month</span></div></fieldset>');
+ for(const r of h.doc.querySelectorAll('[role=radio]'))r.onclick=()=>r.setAttribute('aria-checked','true');
+ h.local['answers:https://other.example']={a:{key:'a',label:'First Name (As per passport)',type:'text',value:'Sam'},b:{key:'b',label:'Notice Period',type:'custom-select',value:'Immediate'}};
+ await h.popup({type:'FILL'});
+ assert.equal(h.doc.querySelector('input').value,'Sam');assert.deepEqual([...h.doc.querySelectorAll('[role=radio]')].map(r=>r.getAttribute('aria-checked')),['true','false']);h.w.close();
+});

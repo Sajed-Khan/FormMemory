@@ -1,4 +1,6 @@
-# Form Memory 1.6
+# Form Memory 1.7
+
+1.7: reads labels on Workable-style forms, ignores required stars and "as per passport", and fills radio choices from saved answers.
 
 1.6: all dropdown types wait for slow lists (up to 20 seconds), search by key words, and accept equivalent wording.
 

@@ -213,7 +213,7 @@
         } else if (saved && before?.status === 'filled' && !attached && isBlank(item.data) && saved.value !== false) results.set(item.data.key, { status: 'manual', detail: 'The website cleared this value; choose it manually' });
       }
       const list = [...results.values()];
-      C.log('Info', `Fill finished on ${location.host}`, {fields: all.length, version: '1.6.0'});
+      C.log('Info', `Fill finished on ${location.host}`, {fields: all.length, version: '1.7.0'});
       const count = (...k) => list.filter(r => k.includes(r.status)).length;
       completed = list.length; filled = count('filled'); manual = count('manual', 'unsaved'); skipped = count('skipped', 'unchanged');
       return { ok: true, results: list };
