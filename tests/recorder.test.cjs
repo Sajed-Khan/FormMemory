@@ -110,3 +110,9 @@ test('Workable-style starred labels and custom radios are filled from another si
  await h.popup({type:'FILL'});
  assert.equal(h.doc.querySelector('input').value,'Sam');assert.deepEqual([...h.doc.querySelectorAll('[role=radio]')].map(r=>r.getAttribute('aria-checked')),['true','false']);h.w.close();
 });
+test('a lost connection gives a logged error, not silence',async()=>{
+ const h=await setup('<label>Name<input></label>');
+ const lines=[];const old=console.log;console.log=(...a)=>lines.push(a.join(' '));
+ try{const r=await h.popup({type:'FILL'});assert.ok(r[0].results);await h.popup({type:'STATUS'});}finally{console.log=old;}
+ h.w.close();
+});

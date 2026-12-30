@@ -1,4 +1,8 @@
-# Form Memory 1.7
+# Form Memory 1.9
+
+1.9: the popup reconnects frames itself, and writes a `[FormMemory]` connection log to the application tab console.
+
+1.8: runs on all https sites by default (replaces the per-site enable steps below), matches more label wordings, keeps shared answers out of other sites' embedded frames, and stops recording when a tab changes website.
 
 1.7: reads labels on Workable-style forms, ignores required stars and "as per passport", and fills radio choices from saved answers.
 

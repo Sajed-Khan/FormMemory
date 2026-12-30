@@ -213,7 +213,7 @@
         } else if (saved && before?.status === 'filled' && !attached && isBlank(item.data) && saved.value !== false) results.set(item.data.key, { status: 'manual', detail: 'The website cleared this value; choose it manually' });
       }
       const list = [...results.values()];
-      C.log('Info', `Fill finished on ${location.host}`, {fields: all.length, version: '1.7.0'});
+      C.log('Info', `Fill finished on ${location.host}`, {fields: all.length, version: '1.9.0'});
       const count = (...k) => list.filter(r => k.includes(r.status)).length;
       completed = list.length; filled = count('filled'); manual = count('manual', 'unsaved'); skipped = count('skipped', 'unchanged');
       return { ok: true, results: list };
@@ -239,5 +239,8 @@
       return { error: 'Unknown command' };
     }; task().then(respond, e => respond({ error: e.message })); return true;
   });
-  init().catch(() => { });
+  const page = location.origin + location.pathname;
+  globalThis.__formMemoryConnect = init;
+  C.log('Info', 'Content script loaded', {page, topFrame: window === window.top, version: chrome.runtime.getManifest?.().version});
+  init().then(() => C.log('OK', 'Connected to the extension', {page}), e => C.log('Error', 'Could not connect to the extension: ' + e.message, {page}));
 })();

@@ -42,19 +42,24 @@
     return record && typeof record.key === 'string' && record.key.length < 2000 && typeof record.label === 'string' && record.label.length <= 600 && typeof record.type === 'string' && !blocked(record) && !record.blocked && record.type !== 'file' && !record.ambiguous && JSON.stringify(record.value ?? '').length <= 20000 && (typeof record.value === 'string' || typeof record.value === 'boolean' || (Array.isArray(record.value) && record.value.every(v => typeof v === 'string')));
   }
   // Shared profile: one answer per meaning, reused across websites.
-  const concepts = [
-    ['first_name', /^(first|given|fore) ?name$/], ['middle_name', /^middle ?name$/], ['last_name', /^(last|family|sur) ?name$/],
-    ['full_name', /^(full ?name|name|candidate name|applicant name)$/], ['email', /^(e ?mail|e ?mail (address|id))$/],
-    ['phone', /^(phone|mobile|telephone|contact|cell)( (number|no\.?))?$/], ['birth_date', /^(date of birth|birth ?date|dob)$/],
-    ['gender', /^(gender|sex)$/], ['nationality', /^nationality$/], ['country', /^(country|country of residence)$/],
-    ['city', /^(city|current city|town)$/], ['address', /^(address|street address|current address)$/],
-    ['postal_code', /^(postal code|post code|postcode|zip|zip code)$/], ['linkedin', /^linked ?in( (url|profile|profile url|link))?$/],
-    ['github', /^git ?hub( (url|profile|profile url|link))?$/], ['portfolio', /^(portfolio|personal website)( (url|link|website))?$/],
-    ['current_company', /^(current|present) (company|employer|organi[sz]ation)( name)?$/],
-    ['current_title', /^(current|present) (job title|designation|position|role)$/],
-    ['notice_period', /^notice period( \(?(in )?days\)?)?$/], ['expected_salary', /^expected (salary|ctc)$/], ['current_salary', /^current (salary|ctc)$/],
-    ['resume', /^(resume|cv|curriculum vitae|resume \/ attachment|(upload )?(your )?(resume|cv))$/], ['photo', /^(profile )?(photo|picture)$/]
-  ];
+  // Each meaning lists its wordings with spaces removed, so "Email ID", "EmailID" and "E-mail *" all agree.
+  const concepts = Object.fromEntries(Object.entries({
+    first_name: 'firstname givenname forename fname', middle_name: 'middlename mname', last_name: 'lastname surname familyname lname',
+    full_name: 'fullname name completename legalname', email: 'email emailid emailaddress mail mailid',
+    phone: 'phone phonenumber phoneno mobile mobilenumber mobileno mobilephone mobilephonenumber contact contactnumber contactno telephone telephonenumber cell cellnumber cellphone',
+    birth_date: 'dateofbirth birthdate dob', gender: 'gender sex', nationality: 'nationality citizenship',
+    country: 'country countryofresidence currentcountry countryname', city: 'city currentcity town cityname',
+    current_location: 'currentlocation location presentlocation', address: 'address streetaddress currentaddress homeaddress',
+    postal_code: 'postalcode postcode zip zipcode pincode', linkedin: 'linkedin linkedinurl linkedinprofile linkedinprofileurl linkedinlink',
+    github: 'github githuburl githubprofile githubprofileurl githublink', portfolio: 'portfolio portfoliourl portfoliolink portfoliowebsite personalwebsite website',
+    current_company: 'currentcompany presentcompany currentemployer presentemployer currentorganization currentorganisation currentcompanyname currentorganizationname',
+    current_title: 'currentdesignation presentdesignation currentjobtitle currentposition currentrole jobtitle designation',
+    experience_years: 'yearsofexperience totalexperience totalyearsofexperience experienceinyears totalworkexperience',
+    notice_period: 'noticeperiod noticeperioddays noticeperiodindays', expected_salary: 'expectedsalary expectedctc salaryexpectation salaryexpectations expectedannualsalary',
+    current_salary: 'currentsalary currentctc presentsalary currentannualsalary',
+    resume: 'resume cv curriculumvitae resumeattachment resumecv cvresume', photo: 'photo picture profilephoto profilepicture'
+  }).flatMap(([id, list]) => list.split(' ').map(word => [word, id])));
+  const squash = v => v.normalize('NFD').replace(/\b(please|enter|select|choose|upload|attach|your|the|candidate'?s?|applicant'?s?|personal)\b/g, ' ').replace(/[^a-z0-9]/g, '');
   const autocompletes = {'given-name':'first_name','additional-name':'middle_name','family-name':'last_name',name:'full_name',email:'email','tel':'phone',bday:'birth_date','street-address':'address','address-level2':'city','postal-code':'postal_code','country-name':'country',country:'country'};
   const clean = v => words(v).replace(/^[\s*]+/, '').replace(/\s*\(?\bas (per|in|on)( your)? passport\b\)?/, '').replace(/\s*\(optional\)/, '').replace(/^(please )?((enter|select|choose|upload) )?(your )?/, '').replace(/[?.*:]+$/g, '').trim();
   const textual = ['text','email','tel','url','number','search','textarea','rich-text','date','datepicker','select','custom-select','autocomplete'];
@@ -63,7 +68,7 @@
     const auto = autocompletes[norm(f.autocomplete).split(' ').pop()];
     if (auto) return auto;
     const label = clean(f.label);
-    return concepts.find(([, re]) => re.test(label))?.[0] || '';
+    return concepts[squash(label)] || '';
   }
   function sharedId(f) {
     if (!f || f.structural) return '';

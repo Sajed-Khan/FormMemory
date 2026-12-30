@@ -21,3 +21,8 @@ test('different wording matches, different places do not',()=>{
  assert.equal(pick(['Nigeria'],'Niger'),null);
  assert.equal(pick(['Republic of the Congo','Congo'],'Congo'),'Congo');
 });
+test('label variations share a meaning',()=>{
+ for(const l of ['Email','Email*','Email *','* Email','Email ID','EmailID','Email Address','E-mail address:','Enter your Email Id *','Candidate Email'])assert.equal(C.concept({label:l}),'email',l);
+ for(const l of ['Mobile No.','Contact Number','Phone #'])assert.equal(C.concept({label:l}),'phone',l);
+ for(const l of ["Referee's email",'Company Name','Emergency Contact Number','Alternate Email'])assert.equal(C.concept({label:l}),'',l);
+});

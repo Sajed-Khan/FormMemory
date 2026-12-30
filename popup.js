@@ -18,7 +18,7 @@ function paintProgress(progress=state?.progress||{}){
     $('progressDetail').textContent=state.recording?'Recording entries and files locally.':'Record missing fields once to increase coverage.';
   }
 }
-function jsonData(){return {version:3,extensionVersion:'1.7.0',exportedAt:new Date().toISOString(),recording:state.recording,fileContentsIncluded:false,lastFillProgress:state.progress||{},frameErrors:state.frames.map(f=>f.error).filter(Boolean),savedAnswers:state.saved,detectedFields:state.frames.flatMap(frame=>frame.fields.map(({value,saved,...f})=>({...f,scope:frame.scope,currentValue:f.blocked?'[excluded]':value,savedValue:saved})))};}
+function jsonData(){return {version:3,extensionVersion:'1.9.0',exportedAt:new Date().toISOString(),recording:state.recording,fileContentsIncluded:false,lastFillProgress:state.progress||{},frameErrors:state.frames.map(f=>f.error).filter(Boolean),savedAnswers:state.saved,detectedFields:state.frames.flatMap(frame=>frame.fields.map(({value,saved,...f})=>({...f,scope:frame.scope,currentValue:f.blocked?'[excluded]':value,savedValue:saved})))};}
 function startProgress(){clearInterval(progressTimer);progressTimer=setInterval(async()=>{try{paintProgress((await call('PROGRESS_STATUS')).progress);}catch{}},300);}
 async function call(type, extra = {}) {
   const result = await chrome.runtime.sendMessage({type, tabId: tab.id, ...extra});
@@ -90,7 +90,7 @@ async function refresh() {
 }
 async function run(fn) {
   if (busy) return; busy = true; for (const b of document.querySelectorAll('button')) b.disabled = true;
-  try { await fn(); } catch (e) { notice(e.message,true); }
+  try { await fn(); } catch (e) { console.log('[Error] [FormMemory] popup: ' + e.message); notice(e.message,true); }
   finally { busy = false; for (const b of document.querySelectorAll('button')) b.disabled = false; }
 }
 $('record').onclick = () => run(async () => { await call('RECORD',{enabled:!state.recording}); await refresh(); notice(state.recording ? 'Recording this tab. Complete each page normally; close this popup to type.' : 'Paused. Your saved answers are kept.'); });
